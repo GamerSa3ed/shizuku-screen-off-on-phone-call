@@ -27,7 +27,9 @@ import androidx.core.content.ContextCompat
 import com.olegsvs.screenoffonphonecall.MainActivity
 import com.olegsvs.screenoffonphonecall.R
 import com.olegsvs.screenoffonphonecall.ShizukuManager
+import com.olegsvs.screenoffonphonecall.diag.DiagLog
 import com.olegsvs.screenoffonphonecall.motion.AtEarDetector
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -95,9 +97,6 @@ class CallStateService : Service() {
         private const val PKG_WHATSAPP = "com.whatsapp"
         private const val PKG_WHATSAPP_BUSINESS = "com.whatsapp.w4b"
 
-        // AudioAttributes.USAGE_MEDIA: a voice note or other media, not a call's voice stream
-        private const val USAGE_MEDIA = 1
-
         // AudioPlaybackConfiguration.PLAYER_STATE_STARTED
         private const val PLAYER_STATE_STARTED = 2
 
@@ -161,11 +160,11 @@ class CallStateService : Service() {
 
     private var audioActiveStreak = 0
     private var atEarDetector: AtEarDetector? = null
+    private var lastPlaybackLog: String? = null
     private var playbackStreak = 0
     private var endStreak = 0
 
     private var reassertPending = false
-    private var screenOffPending = false
 
     private var notificationText: String = ""
 
@@ -513,6 +512,7 @@ class CallStateService : Service() {
         reassertPending = false
         stopScreenHandling()
         pollHandler?.removeCallbacks(reassertRunnable)
+        DiagLog.add("call end sw=${activeSwitchLabel()} label=$callLabel screen=${screenWord()}")
         publishEvent(getString(R.string.event_call_ended, callLabel))
         callLabel = ""
     }
@@ -525,19 +525,21 @@ class CallStateService : Service() {
      * has no accelerometer/light sensor or the user asked for it.
      */
     private fun startScreenHandling(callType: Boolean) {
+        val switch = activeSwitchLabel()
         if (!callType) {
-            // Playback only: blank it, and never wake it on its own.
-            scheduleScreenOff(0L)
+            val result = turnScreenOffNow("playback")
+            DiagLog.add("start sw=$switch blank for playback: $result")
             return
         }
         if (bluntMode()) {
-            scheduleScreenOff(0L)
+            val result = turnScreenOffNow("blunt")
+            DiagLog.add("start sw=$switch blunt mode: $result")
             return
         }
         val detector = atEarDetector ?: AtEarDetector(this).also { atEarDetector = it }
         if (!detector.hasSensors) {
-            Log.w(TAG, "No motion sensors, falling back to blanking the whole call")
-            scheduleScreenOff(0L)
+            val result = turnScreenOffNow("no sensors")
+            DiagLog.add("start sw=$switch no motion sensors, blanked whole call: $result")
             return
         }
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -551,6 +553,18 @@ class CallStateService : Service() {
             }
         }
         detector.start()
+        DiagLog.add(
+            "start sw=$switch motion gating: angle=${fmt(detector.angleThresholdDeg.toDouble(), 0)} " +
+                "lux=${fmt(detector.lightThresholdLux.toDouble(), 0)} screen=${screenWord()}"
+        )
+    }
+
+    private fun activeSwitchLabel(): String = when {
+        cellularActive && voipActive -> "cellular+voip"
+        cellularActive -> "cellular"
+        voipActive -> "voip"
+        playbackActive -> "playback"
+        else -> "none"
     }
 
     private fun stopScreenHandling() {
@@ -562,54 +576,77 @@ class CallStateService : Service() {
     private fun handleAtEarChanged(atEar: Boolean) {
         if (!isInCall) return
         if (!(cellularActive || voipActive)) return
+        val previous = motionState
         motionState = if (atEar) MOTION_AT_EAR else MOTION_NOT_AT_EAR
+        val detector = atEarDetector
+        val screenBefore = screenWord()
         val startedAt = SystemClock.elapsedRealtime()
-        if (atEar) {
-            turnScreenOffNow()
-        } else {
-            turnScreenOnNow()
-        }
+        val result = if (atEar) turnScreenOffNow("at-ear") else turnScreenOnNow("lowered")
         val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+        DiagLog.add(
+            "motion ${if (atEar) "AT-EAR" else "LOWERED"} sw=${activeSwitchLabel()} " +
+                "tilt=${fmt(detector?.tiltDeg ?: -1.0, 1)} var=${fmt(detector?.variance ?: -1.0, 2)} " +
+                "lux=${fmt((detector?.lux ?: -1f).toDouble(), 1)} " +
+                "amb=${fmt((detector?.ambientLux ?: -1f).toDouble(), 1)} " +
+                "state=$previous->$motionState screen=$screenBefore $result now=${screenWord()} " +
+                "(${elapsedMs}ms)"
+        )
         val base = getString(if (atEar) R.string.event_at_ear else R.string.event_lowered)
         publishEvent("$base ($elapsedMs ms)")
     }
 
-    private fun turnScreenOnNow() {
-        ShizukuManager.getInstance().executeWithService { service ->
-            try {
-                service.turnScreenOn()
-                Log.i(TAG, "Screen turned on via Shizuku service (phone lowered)")
+    private fun screenWord(): String = if (isScreenInteractive()) "on" else "off"
+
+    private fun isScreenInteractive(): Boolean = try {
+        powerManager?.isInteractive ?: true
+    } catch (e: Exception) {
+        true
+    }
+
+    private fun fmt(value: Double, digits: Int): String =
+        String.format(Locale.US, "%.${digits}f", value)
+
+    /**
+     * Commands the screen off, but only when it really is on, and reports what happened.
+     * Reading the real screen state first is what keeps the app from fighting the power button
+     * or logging a command that did nothing.
+     */
+    private fun turnScreenOffNow(reason: String): String {
+        if (!isScreenInteractive()) return "off skipped(already off)"
+        val manager = ShizukuManager.getInstance()
+        if (!manager.isServiceConnected()) return "off failed(no Shizuku service)"
+        val started = SystemClock.elapsedRealtime()
+        var result = "off no-result"
+        manager.executeWithService { service ->
+            result = try {
+                service.turnScreenOff()
+                "off ok"
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to turn screen on", e)
+                "off error ${e.message}"
             }
         }
+        return "$result ${SystemClock.elapsedRealtime() - started}ms ($reason)"
+    }
+
+    /** Commands the screen on, but only when it really is off, and reports what happened. */
+    private fun turnScreenOnNow(reason: String): String {
+        if (isScreenInteractive()) return "on skipped(already on)"
+        val manager = ShizukuManager.getInstance()
+        if (!manager.isServiceConnected()) return "on failed(no Shizuku service)"
+        val started = SystemClock.elapsedRealtime()
+        var result = "on no-result"
+        manager.executeWithService { service ->
+            result = try {
+                service.turnScreenOn()
+                "on ok"
+            } catch (e: Exception) {
+                "on error ${e.message}"
+            }
+        }
+        return "$result ${SystemClock.elapsedRealtime() - started}ms ($reason)"
     }
 
     // ---------------------------------------------------------------- screen control
-
-    private fun scheduleScreenOff(delayMs: Long) {
-        if (delayMs <= 0L) {
-            turnScreenOffNow()
-            return
-        }
-        if (screenOffPending) return
-        screenOffPending = true
-        pollHandler?.postDelayed({
-            screenOffPending = false
-            if (isInCall) turnScreenOffNow()
-        }, delayMs)
-    }
-
-    private fun turnScreenOffNow() {
-        ShizukuManager.getInstance().executeWithService { service ->
-            try {
-                service.turnScreenOff()
-                Log.i(TAG, "Screen turned off via Shizuku service")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to turn screen off", e)
-            }
-        }
-    }
 
     /**
      * The screen must never come back on by itself. While a call is up, a screen that becomes
@@ -618,11 +655,12 @@ class CallStateService : Service() {
      * the phone up, and forcing it off again would fight the power button.
      */
     private fun keepScreenOff() {
-        // Only in blunt mode: with motion gating the screen legitimately comes back when the
-        // phone is lowered, so it must not be forced off again.
-        if (!bluntMode()) return
         val callTypeActive = cellularActive || voipActive
         if (!callTypeActive) return
+        // Blunt mode: the whole call should be blank. Motion mode: only while the detector says
+        // the phone is still at the ear. Either way, a screen that came back on is put back off,
+        // which also covers a power-button press during the call.
+        if (!screenShouldBeOff()) return
         val interactive = try {
             powerManager?.isInteractive ?: false
         } catch (e: Exception) {
@@ -634,17 +672,18 @@ class CallStateService : Service() {
         pollHandler?.postDelayed(reassertRunnable, SCREEN_REASSERT_DELAY_MS)
     }
 
+    private fun screenShouldBeOff(): Boolean =
+        if (bluntMode()) true else atEarDetector?.isAtEar == true
+
     private val reassertRunnable = Runnable {
         reassertPending = false
         val stillInCall = isInCall && (cellularActive || voipActive)
-        val interactive = try {
-            powerManager?.isInteractive ?: false
-        } catch (e: Exception) {
-            false
-        }
-        if (stillInCall && interactive) {
-            Log.i(TAG, "Screen came back during a call, turning it off again")
-            turnScreenOffNow()
+        if (stillInCall && screenShouldBeOff() && isScreenInteractive()) {
+            val result = turnScreenOffNow("reassert")
+            DiagLog.add(
+                "reassert sw=${activeSwitchLabel()} " +
+                    "atEar=${atEarDetector?.isAtEar} screen=on $result"
+            )
         }
     }
 
@@ -657,23 +696,47 @@ class CallStateService : Service() {
      * playback configurations (no uid, no package name), while the shell uid gets the real one.
      */
     private fun whatsAppPlaybackActive(): Boolean {
-        val service = ShizukuManager.getInstance().getService() ?: return false
-        val clients = try {
-            service.getActivePlaybackClients()
-        } catch (e: Exception) {
-            Log.e(TAG, "Playback probe failed", e)
+        val manager = ShizukuManager.getInstance()
+        if (!manager.isServiceConnected()) {
+            logPlayback("unavailable: Shizuku service not connected")
             return false
-        } ?: return false
-
-        return clients.any { entry ->
-            val parts = entry.split("|")
-            if (parts.size < 3) return@any false
-            val pkg = parts[0]
-            val state = parts[1].toIntOrNull() ?: -1
-            val usage = parts[2].toIntOrNull() ?: -1
-            val isWhatsApp = pkg == PKG_WHATSAPP || pkg == PKG_WHATSAPP_BUSINESS
-            isWhatsApp && state == PLAYER_STATE_STARTED && usage == USAGE_MEDIA
         }
+        val clients = try {
+            manager.getService()?.getActivePlaybackClients()
+        } catch (e: Exception) {
+            logPlayback("failed: ${e.message}")
+            return false
+        }
+        if (clients == null) {
+            logPlayback("returned nothing")
+            return false
+        }
+
+        val whatsApp = clients.filter { entry ->
+            val pkg = entry.substringBefore("|")
+            pkg == PKG_WHATSAPP || pkg == PKG_WHATSAPP_BUSINESS
+        }
+        val summary = when {
+            clients.isEmpty() -> "no active playback configs at all"
+            whatsApp.isEmpty() -> "configs seen, none from WhatsApp: " +
+                clients.joinToString(", ") { it.substringBefore("|").ifEmpty { "<no package name>" } }
+            else -> "WhatsApp: " + whatsApp.joinToString(", ")
+        }
+        logPlayback(summary)
+
+        // Any playback from WhatsApp counts now, whatever the usage type; the player still has
+        // to be in the started state so a paused note does not keep the screen off.
+        return whatsApp.any { entry ->
+            val parts = entry.split("|")
+            (parts.getOrNull(1)?.toIntOrNull() ?: -1) == PLAYER_STATE_STARTED
+        }
+    }
+
+    /** Only logs when the picture changes, so the diagnostics log is not flooded once a second. */
+    private fun logPlayback(summary: String) {
+        if (summary == lastPlaybackLog) return
+        lastPlaybackLog = summary
+        DiagLog.add("playback probe: $summary")
     }
 
     private fun getStateName(state: Int): String = when (state) {

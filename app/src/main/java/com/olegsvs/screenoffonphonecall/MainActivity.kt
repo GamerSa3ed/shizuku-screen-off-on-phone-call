@@ -106,6 +106,10 @@ class MainActivity : AppCompatActivity(), ShizukuManager.ShizukuStateListener {
             startActivity(Intent(this, CalibrationActivity::class.java))
         }
 
+        binding.btnDiagnostics.setOnClickListener {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        }
+
         binding.btnOpenShizuku.setOnClickListener {
             openShizukuApp()
         }

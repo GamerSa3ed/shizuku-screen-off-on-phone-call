@@ -62,6 +62,14 @@
     <string name="event_at_ear">At ear, screen off</string>
     <string name="event_lowered">Phone lowered, screen on</string>
 
+    <!-- Diagnostics -->
+    <string name="diag_title">Diagnostics</string>
+    <string name="diag_intro">Last 20 decisions, newest first: what fired, the sensor values behind it, which switch was involved, the state before and after, and what the screen command returned. Copy it and send it over.</string>
+    <string name="diag_copy">Copy log</string>
+    <string name="diag_clear">Clear</string>
+    <string name="diag_copied">Log copied</string>
+    <string name="btn_diagnostics">Diagnostics</string>
+
     <!-- Buttons -->
     <string name="btn_request_shizuku_permission">Request Shizuku Permission</string>
     <string name="btn_open_shizuku">Open Shizuku</string>

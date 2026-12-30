@@ -364,6 +364,14 @@
                     android:layout_marginBottom="12dp" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDiagnostics"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/btn_diagnostics"
+                    style="@style/Widget.Material3.Button.TextButton" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTestScreenOff"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
