@@ -65,6 +65,13 @@
             tools:text="Ambient baseline: 120.0 lux" />
 
         <TextView
+            android:id="@+id/valueLatency"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            tools:text="Response: a sample every 16 ms, last decision 0 ms" />
+
+        <TextView
             android:id="@+id/valueState"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

@@ -37,8 +37,12 @@ class AtEarDetector(context: Context) : SensorEventListener {
         // The light must also fall below this fraction of the ambient baseline
         private const val BASELINE_RATIO = 0.6
 
-        // Window for the movement variance
-        private const val WINDOW_MS = 1200L
+        // Window for the movement variance: short enough to feel instant. At the game sample
+        // rate this is still 15+ samples, and two samples are enough to see movement.
+        private const val WINDOW_MS = 350L
+
+        // Samples needed before the movement variance is trusted
+        private const val MIN_SAMPLES = 2
 
         // How fast the ambient baseline follows a darker room
         private const val AMBIENT_DECAY = 0.97
@@ -73,6 +77,16 @@ class AtEarDetector(context: Context) : SensorEventListener {
     var isAtEar: Boolean = false
         private set
 
+    /** Gap between the last two accelerometer samples, in milliseconds. */
+    @Volatile
+    var sampleIntervalMs: Long = -1
+        private set
+
+    /** How long the last verdict took, from the sample that decided it to the flip. */
+    @Volatile
+    var lastDecisionMs: Long = -1
+        private set
+
     private val sensorManager =
         context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -80,6 +94,7 @@ class AtEarDetector(context: Context) : SensorEventListener {
 
     private val window = ArrayDeque<Pair<Long, Double>>()
     private var running = false
+    private var lastAccelAt = 0L
 
     val hasSensors: Boolean
         get() = accelerometer != null && lightSensor != null
@@ -89,11 +104,13 @@ class AtEarDetector(context: Context) : SensorEventListener {
         running = true
         window.clear()
         val manager = sensorManager ?: return
+        // Game rate (~50 Hz): the verdict is decided on the sensor callback, so the sensor rate
+        // is what sets the reaction time, not the service poll.
         accelerometer?.let {
-            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
         lightSensor?.let {
-            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
         Log.i(TAG, "Started (accel=$accelerometer, light=$lightSensor)")
     }
@@ -131,11 +148,13 @@ class AtEarDetector(context: Context) : SensorEventListener {
         }
 
         val now = SystemClock.elapsedRealtime()
+        if (lastAccelAt > 0L) sampleIntervalMs = now - lastAccelAt
+        lastAccelAt = now
         window.addLast(now to magnitude)
         while (window.isNotEmpty() && now - window.first().first > WINDOW_MS) {
             window.removeFirst()
         }
-        if (window.size >= 3) {
+        if (window.size >= MIN_SAMPLES) {
             val mean = window.map { it.second }.average()
             variance = window.map { (it.second - mean) * (it.second - mean) }.average()
         } else {
@@ -157,11 +176,14 @@ class AtEarDetector(context: Context) : SensorEventListener {
 
     private fun evaluate() {
         if (!running) return
+        val startedAt = SystemClock.elapsedRealtime()
         val lightOk = lux >= 0f && lux <= lightThresholdLux &&
             (ambientLux < 0f || lux <= ambientLux * BASELINE_RATIO)
         val next = tiltDeg <= angleThresholdDeg && variance <= VAR_THRESHOLD && lightOk
         if (next != isAtEar) {
+            // First confident sample wins: no debounce in either direction.
             isAtEar = next
+            lastDecisionMs = SystemClock.elapsedRealtime() - startedAt
             Log.i(
                 TAG,
                 "at ear=$next (tilt=${"%.1f".format(tiltDeg)}°, var=${"%.2f".format(variance)}, " +

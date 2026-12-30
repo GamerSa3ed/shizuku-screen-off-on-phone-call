@@ -51,6 +51,7 @@
     <string name="calib_variance_live">Movement variance: %1$.2f</string>
     <string name="calib_light_live">Light: %1$.1f lux</string>
     <string name="calib_ambient_live">Ambient baseline: %1$.1f lux</string>
+    <string name="calib_latency_live">Response: a sample every %1$d ms, last decision %2$d ms</string>
     <string name="calib_state_at_ear">At ear: screen goes off</string>
     <string name="calib_state_not_at_ear">Not at ear: screen stays on</string>
     <string name="calib_angle_value">Angle from vertical: %1$d°</string>

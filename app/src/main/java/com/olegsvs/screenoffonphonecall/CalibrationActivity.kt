@@ -93,6 +93,8 @@ class CalibrationActivity : AppCompatActivity() {
                 binding.valueVariance.text = getString(R.string.calib_variance_live, d.variance)
                 binding.valueLight.text = getString(R.string.calib_light_live, d.lux)
                 binding.valueAmbient.text = getString(R.string.calib_ambient_live, d.ambientLux)
+                binding.valueLatency.text = getString(
+                    R.string.calib_latency_live, d.sampleIntervalMs, d.lastDecisionMs)
                 binding.valueState.text = if (d.isAtEar) {
                     getString(R.string.calib_state_at_ear)
                 } else {

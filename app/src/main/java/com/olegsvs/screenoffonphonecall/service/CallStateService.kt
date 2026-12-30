@@ -563,13 +563,15 @@ class CallStateService : Service() {
         if (!isInCall) return
         if (!(cellularActive || voipActive)) return
         motionState = if (atEar) MOTION_AT_EAR else MOTION_NOT_AT_EAR
+        val startedAt = SystemClock.elapsedRealtime()
         if (atEar) {
-            publishEvent(getString(R.string.event_at_ear))
             turnScreenOffNow()
         } else {
-            publishEvent(getString(R.string.event_lowered))
             turnScreenOnNow()
         }
+        val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+        val base = getString(if (atEar) R.string.event_at_ear else R.string.event_lowered)
+        publishEvent("$base ($elapsedMs ms)")
     }
 
     private fun turnScreenOnNow() {
