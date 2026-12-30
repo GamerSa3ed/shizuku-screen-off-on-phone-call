@@ -7,15 +7,30 @@ android {
     namespace 'com.olegsvs.screenoffonphonecall'
     compileSdk 34
 
+    // Debug signing key is committed on purpose (app/keystore/debug.jks, password
+    // "screenoffoncall"): a build machine's auto-generated debug key changes every time, and
+    // then a new APK cannot install over the previous one.
+    signingConfigs {
+        debug {
+            storeFile file("keystore/debug.jks")
+            storePassword "screenoffoncall"
+            keyAlias "screenoff"
+            keyPassword "screenoffoncall"
+        }
+    }
+
     defaultConfig {
         applicationId "com.olegsvs.screenoffonphonecall"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 3
+        versionName "1.2"
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

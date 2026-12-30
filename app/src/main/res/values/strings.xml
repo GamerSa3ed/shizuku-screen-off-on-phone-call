@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Screen Off On Call</string>
-    <string name="app_description">Automatically turns off the screen during an active call. Useful if the proximity sensor is broken.</string>
+    <string name="app_description">Turns the screen off while a call is going on. Useful if the proximity sensor is broken. The screen never comes back on by itself: wake it with the power button.</string>
 
     <!-- Labels -->
     <string name="label_shizuku_status">Shizuku Status</string>
     <string name="label_phone_permission">Phone Permission</string>
     <string name="label_service_status">Service Status</string>
     <string name="label_call_monitoring">Call Monitoring</string>
+    <string name="label_detection_sources">What turns the screen off</string>
     <string name="label_test">Test</string>
 
     <!-- Status messages -->
@@ -20,6 +21,45 @@
     <string name="status_service_not_connected">Service not connected</string>
     <string name="status_monitoring_active">Monitoring active</string>
     <string name="status_monitoring_inactive">Monitoring inactive</string>
+    <string name="label_last_event">Last detection</string>
+    <string name="status_last_event_none">No call detected yet</string>
+    <string name="status_waiting_for_call">Monitoring active, waiting for a call</string>
+    <string name="event_call_started">Call detected via %1$s, screen off</string>
+    <string name="event_call_ended">Call ended (%1$s), screen stays off</string>
+
+    <!-- Detection switches -->
+    <string name="switch_cellular">Cellular calls</string>
+    <string name="switch_cellular_desc">Normal phone calls, on either SIM.</string>
+    <string name="switch_voip">WhatsApp and other VoIP calls</string>
+    <string name="switch_voip_desc">Internet calls (WhatsApp, Telegram, Messenger). Detected from the call audio mode, which also tells them apart from a voice note.</string>
+    <string name="switch_playback">WhatsApp playback (voice notes)</string>
+    <string name="switch_playback_desc">Turns the screen off while WhatsApp is playing a voice note, and only WhatsApp: music or video in another app does not trigger it. A short note under 3 seconds does not flicker the screen.</string>
+    <string name="switch_blunt">Blank the whole call (ignore motion)</string>
+    <string name="switch_blunt_desc">Off by default. When off, the screen goes off only while the phone is at your ear and comes back when you lower it. Turn this on to blank the screen for the whole call and wake it yourself.</string>
+    <string name="switch_note">Changes apply immediately, even while monitoring is running.</string>
+    <string name="btn_calibrate">Calibrate motion</string>
+    <string name="label_motion_state">Motion state</string>
+    <string name="motion_idle">Idle (no call)</string>
+    <string name="motion_at_ear">At ear, screen off</string>
+    <string name="motion_not_at_ear">Not at ear, screen on</string>
+
+    <!-- Calibration screen -->
+    <string name="calib_title">Motion calibration</string>
+    <string name="calib_intro">Hold the phone to your ear the way you do on a call, then set the angle and the light threshold just outside the values you see. Values are saved as you move the sliders.</string>
+    <string name="calib_live">Live sensor values</string>
+    <string name="calib_angle_live">Tilt from vertical: %1$.1f°</string>
+    <string name="calib_variance_live">Movement variance: %1$.2f</string>
+    <string name="calib_light_live">Light: %1$.1f lux</string>
+    <string name="calib_ambient_live">Ambient baseline: %1$.1f lux</string>
+    <string name="calib_state_at_ear">At ear: screen goes off</string>
+    <string name="calib_state_not_at_ear">Not at ear: screen stays on</string>
+    <string name="calib_angle_value">Angle from vertical: %1$d°</string>
+    <string name="calib_light_value">Light threshold: %1$d lux</string>
+    <string name="calib_reset">Reset to defaults</string>
+
+    <!-- Motion events -->
+    <string name="event_at_ear">At ear, screen off</string>
+    <string name="event_lowered">Phone lowered, screen on</string>
 
     <!-- Buttons -->
     <string name="btn_request_shizuku_permission">Request Shizuku Permission</string>

@@ -35,6 +35,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".CalibrationActivity"
+            android:exported="false"
+            android:label="@string/calib_title"
+            android:parentActivityName=".MainActivity" />
+
         <!-- Shizuku Provider for receiving binder -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

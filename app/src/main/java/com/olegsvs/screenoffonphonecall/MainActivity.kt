@@ -27,6 +27,14 @@ class MainActivity : AppCompatActivity(), ShizukuManager.ShizukuStateListener {
     private val shizukuManager = ShizukuManager.getInstance()
     private val prefs by lazy { getSharedPreferences("app_prefs", MODE_PRIVATE) }
 
+    // Shows which detection path reported the last call, straight from the service
+    private val callStatusListener: (String) -> Unit = { text ->
+        runOnUiThread {
+            binding.statusCallEvent.text = text
+            updateMotionState()
+        }
+    }
+
     private val phonePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -49,7 +57,19 @@ class MainActivity : AppCompatActivity(), ShizukuManager.ShizukuStateListener {
         shizukuManager.addListener(this)
 
         setupClickListeners()
+        setupSwitches()
         updateUI()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CallStateService.addStatusListener(callStatusListener)
+        updateUI()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CallStateService.removeStatusListener(callStatusListener)
     }
 
     override fun onDestroy() {
@@ -82,8 +102,36 @@ class MainActivity : AppCompatActivity(), ShizukuManager.ShizukuStateListener {
             testScreenOff()
         }
 
+        binding.btnCalibrate.setOnClickListener {
+            startActivity(Intent(this, CalibrationActivity::class.java))
+        }
+
         binding.btnOpenShizuku.setOnClickListener {
             openShizukuApp()
+        }
+    }
+
+    private fun setupSwitches() {
+        binding.switchCellular.isChecked = prefs.getBoolean(
+            CallStateService.KEY_ENABLE_CELLULAR, CallStateService.DEFAULT_ENABLE_CELLULAR)
+        binding.switchVoip.isChecked = prefs.getBoolean(
+            CallStateService.KEY_ENABLE_VOIP, CallStateService.DEFAULT_ENABLE_VOIP)
+        binding.switchPlayback.isChecked = prefs.getBoolean(
+            CallStateService.KEY_ENABLE_PLAYBACK, CallStateService.DEFAULT_ENABLE_PLAYBACK)
+
+        binding.switchCellular.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(CallStateService.KEY_ENABLE_CELLULAR, checked).apply()
+        }
+        binding.switchVoip.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(CallStateService.KEY_ENABLE_VOIP, checked).apply()
+        }
+        binding.switchPlayback.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(CallStateService.KEY_ENABLE_PLAYBACK, checked).apply()
+        }
+        binding.switchBlunt.isChecked =
+            prefs.getBoolean(CallStateService.KEY_BLUNT, CallStateService.DEFAULT_BLUNT)
+        binding.switchBlunt.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(CallStateService.KEY_BLUNT, checked).apply()
         }
     }
 
@@ -146,6 +194,16 @@ class MainActivity : AppCompatActivity(), ShizukuManager.ShizukuStateListener {
                 if (isCallServiceRunning) R.color.status_ok else R.color.status_warning)
         )
 
+        // Last call detection reported by the service (which path saw the call)
+        val lastEvent = CallStateService.currentStatus()
+        binding.statusCallEvent.text = when {
+            lastEvent != null -> lastEvent
+            isCallServiceRunning -> getString(R.string.status_waiting_for_call)
+            else -> getString(R.string.status_last_event_none)
+        }
+
+        updateMotionState()
+
         // Button states
         binding.btnRequestShizukuPermission.visibility = 
             if (!hasShizukuPermission) View.VISIBLE else View.GONE
@@ -167,6 +225,14 @@ class MainActivity : AppCompatActivity(), ShizukuManager.ShizukuStateListener {
         }
 
         binding.btnTestScreenOff.isEnabled = isServiceConnected
+    }
+
+    private fun updateMotionState() {
+        binding.statusMotion.text = when (CallStateService.currentMotionState()) {
+            CallStateService.MOTION_AT_EAR -> getString(R.string.motion_at_ear)
+            CallStateService.MOTION_NOT_AT_EAR -> getString(R.string.motion_not_at_ear)
+            else -> getString(R.string.motion_idle)
+        }
     }
 
     private fun hasPhonePermissions(): Boolean {

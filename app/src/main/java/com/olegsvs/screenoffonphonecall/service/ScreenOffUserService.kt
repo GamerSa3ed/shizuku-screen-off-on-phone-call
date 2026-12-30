@@ -1,6 +1,8 @@
 package com.olegsvs.screenoffonphonecall.service
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -8,6 +10,7 @@ import android.util.Log
 import androidx.annotation.Keep
 import com.olegsvs.screenoffonphonecall.IScreenOffService
 import com.olegsvs.screenoffonphonecall.stub.IPowerManager
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.lang.reflect.Method
 
 /**
@@ -30,14 +33,25 @@ class ScreenOffUserService() : IScreenOffService.Stub() {
     }
 
     private var powerManager: IPowerManager? = null
+    private var appContext: Context? = null
 
     init {
         Log.i(TAG, "ScreenOffUserService created, UID: ${android.os.Process.myUid()}")
+        // This process does not run App.onCreate(), so the hidden-API exemption for the
+        // @SystemApi playback getters has to be installed here.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                HiddenApiBypass.addHiddenApiExemptions("")
+            } catch (e: Throwable) {
+                Log.w(TAG, "Hidden API bypass failed", e)
+            }
+        }
         initPowerManager()
     }
 
     @Keep
     constructor(context: Context) : this() {
+        appContext = context.applicationContext ?: context
         Log.i(TAG, "ScreenOffUserService created with context: $context")
     }
 
@@ -123,12 +137,65 @@ class ScreenOffUserService() : IScreenOffService.Stub() {
         }
     }
 
+    /**
+     * Active players, "package|playerState|usage" per entry.
+     *
+     * This process runs as the shell (or root) uid, which holds MODIFY_AUDIO_ROUTING, so the
+     * system hands back the real client uid. A regular app process only receives anonymized
+     * configurations (uid -1, empty package name), which is why this query lives here.
+     * getClientUid() and getPlayerState() are @SystemApi, hence reflection.
+     */
+    override fun getActivePlaybackClients(): Array<String> {
+        val context = appContext
+        if (context == null) {
+            Log.w(TAG, "No context in user service, playback probe unavailable")
+            return emptyArray()
+        }
+        return try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return emptyArray()
+            val configs: List<AudioPlaybackConfiguration> = audioManager.activePlaybackConfigurations
+            configs.mapNotNull { config ->
+                val uid = playerUid(config)
+                if (uid <= 0) return@mapNotNull null
+                val pkg = try {
+                    context.packageManager.getPackagesForUid(uid)?.firstOrNull() ?: ""
+                } catch (e: Exception) {
+                    ""
+                }
+                if (pkg.isEmpty()) return@mapNotNull null
+                val usage = try {
+                    config.audioAttributes.usage
+                } catch (e: Exception) {
+                    -1
+                }
+                "$pkg|${playerState(config)}|$usage"
+            }.toTypedArray()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to read active playback clients", e)
+            emptyArray()
+        }
+    }
+
+    private fun playerUid(config: AudioPlaybackConfiguration): Int = try {
+        AudioPlaybackConfiguration::class.java.getMethod("getClientUid").invoke(config) as Int
+    } catch (e: Exception) {
+        -1
+    }
+
+    private fun playerState(config: AudioPlaybackConfiguration): Int = try {
+        AudioPlaybackConfiguration::class.java.getMethod("getPlayerState").invoke(config) as Int
+    } catch (e: Exception) {
+        -1
+    }
+
     override fun getServiceInfo(): String {
         return buildString {
             append("ScreenOffUserService\n")
             append("UID: ${android.os.Process.myUid()}\n")
             append("PID: ${android.os.Process.myPid()}\n")
             append("PowerManager: ${if (powerManager != null) "initialized" else "null"}\n")
+            append("Playback probe: ${if (appContext != null) "ready" else "no context"}\n")
             append("Android: ${Build.VERSION.SDK_INT}")
         }
     }

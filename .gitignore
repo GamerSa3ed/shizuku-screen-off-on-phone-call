@@ -32,3 +32,6 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Debug signing key, committed on purpose so builds install over each other
+!app/keystore/debug.jks
