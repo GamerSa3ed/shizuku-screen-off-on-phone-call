@@ -62,6 +62,9 @@ class CallStateService : Service() {
         // How often the poller looks at audio mode, screen state and playback state
         private const val POLL_INTERVAL_MS = 1000L
 
+        // How many polls between Shizuku link checks (10 x 1 s)
+        private const val WATCHDOG_TICKS = 10
+
         // Consecutive polls of audio activity needed before a call counts as started
         private const val START_CONFIRM_POLLS = 2
 
@@ -161,6 +164,8 @@ class CallStateService : Service() {
     private var audioActiveStreak = 0
     private var atEarDetector: AtEarDetector? = null
     private var lastPlaybackLog: String? = null
+    private var watchdogTick = 0
+    private var lastShizukuConnected = true
     private var playbackStreak = 0
     private var endStreak = 0
 
@@ -180,6 +185,22 @@ class CallStateService : Service() {
 
         setupPhoneStateListener()
         startPolling()
+
+        // The service can be restarted by the system long after the activity is gone, so the
+        // Shizuku listeners have to be installed here too, not only in MainActivity.
+        val shizuku = ShizukuManager.getInstance()
+        shizuku.init()
+        if (shizuku.hasPermission()) {
+            shizuku.ensureConnected()
+            lastShizukuConnected = shizuku.isServiceConnected()
+            DiagLog.add("service start: shizuku connected=$lastShizukuConnected")
+        } else {
+            lastShizukuConnected = false
+            DiagLog.add(
+                "service start: no Shizuku permission " +
+                    "(available=${shizuku.isShizukuAvailable()})"
+            )
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -258,6 +279,42 @@ class CallStateService : Service() {
             }
         }
         updateNotification(text)
+    }
+
+    /**
+     * Keeps the Shizuku link alive on its own. Every ten seconds it checks the binding and asks
+     * for a rebind when it is gone, so a killed user service or a restarted Shizuku recovers
+     * without the user touching anything.
+     */
+    private fun checkShizukuLink() {
+        val shizuku = ShizukuManager.getInstance()
+        shizuku.init()
+        val connected = shizuku.isServiceConnected()
+        if (connected) {
+            if (!lastShizukuConnected) {
+                lastShizukuConnected = true
+                DiagLog.add("shizuku link up again")
+                updateNotification(getString(R.string.status_waiting_for_call))
+            }
+            return
+        }
+        if (lastShizukuConnected) {
+            lastShizukuConnected = false
+            DiagLog.add(
+                "shizuku link down (binder=${shizuku.isShizukuAvailable()}, " +
+                    "permission=${shizuku.hasPermission()})"
+            )
+            updateNotification(
+                if (shizuku.hasPermission()) {
+                    getString(R.string.status_rebinding)
+                } else {
+                    getString(R.string.status_shizuku_gone)
+                }
+            )
+        }
+        if (shizuku.hasPermission()) {
+            shizuku.ensureConnected()
+        }
     }
 
     // ---------------------------------------------------------------- switches
@@ -432,6 +489,12 @@ class CallStateService : Service() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE)
             == PackageManager.PERMISSION_GRANTED) {
             registerTelephonyCallbacks()
+        }
+
+        watchdogTick++
+        if (watchdogTick >= WATCHDOG_TICKS) {
+            watchdogTick = 0
+            checkShizukuLink()
         }
 
         val cellular = cellularEnabled()

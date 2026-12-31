@@ -59,6 +59,8 @@
     <string name="calib_reset">Reset to defaults</string>
 
     <!-- Motion events -->
+    <string name="status_rebinding">Shizuku disconnected, reconnecting…</string>
+    <string name="status_shizuku_gone">Shizuku is not running. Open Shizuku to reconnect.</string>
     <string name="event_at_ear">At ear, screen off</string>
     <string name="event_lowered">Phone lowered, screen on</string>
 
